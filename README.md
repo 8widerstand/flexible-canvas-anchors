@@ -35,6 +35,8 @@ The MVP will allow users to:
 
 The project is currently in active development.
 
+See the [MVP ticket backlog](docs/backlog.md) for priorities, acceptance criteria, and the next ticket.
+
 The plugin scaffold is complete, and the plugin can be built and loaded successfully in Obsidian.
 
 A read-only runtime inspection spike has confirmed on Obsidian Desktop `1.13.7` that live Canvas nodes and edges can be

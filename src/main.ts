@@ -2,6 +2,7 @@ import {Notice, Plugin, TextFileView} from "obsidian";
 import type {CanvasRuntime} from "./interface/canvasRuntime";
 import type {CanvasViewWithRuntime} from "./interface/canvasViewWithRuntime";
 import {extractNodeBounds} from "./adapter/extractNodeBounds";
+import {inspectCanvasSelection} from "./adapter/inspectCanvasSelection";
 import {ANCHOR_MARKER_CLASS, renderAnchorMarkers} from "./ui/renderAnchorMarkers";
 import {extractNodeElement} from "./adapter/extractNodeElement";
 import type {NodeAnchor} from "./model/nodeAnchor";
@@ -83,6 +84,7 @@ export default class FlexibleCanvasAnchorsPlugin extends Plugin {
 
         console.debug("[Flexible Canvas Anchors] Active Canvas runtime", {
           canvas,
+          selection: inspectCanvasSelection(canvas),
           data: canvas.getData(),
           nodes: Array.from(canvas.nodes.entries()),
           edges: Array.from(canvas.edges.entries()),
