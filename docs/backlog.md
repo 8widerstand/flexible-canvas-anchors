@@ -8,8 +8,8 @@ Users can return either endpoint to the native midpoint.
 
 | ID | Ticket | Status | Depends on |
 | --- | --- | --- | --- |
-| FCA-01 | [Inspect native edge selection](research/edge-selection.md) | Review | — |
-| FCA-02 | Assign an anchor to the selected edge | Backlog | FCA-01 |
+| FCA-01 | [Inspect native edge selection](research/edge-selection.md) | Done | — |
+| FCA-02 | [Assign an anchor to the selected edge](research/selected-edge-anchor.md) | Review | FCA-01 |
 | FCA-03 | Reset one endpoint to the midpoint | Backlog | FCA-02 |
 | FCA-04 | Move an endpoint to another side | Backlog | FCA-02 |
 | FCA-05 | Inspect native create and reconnect gestures | Backlog | FCA-02 |
@@ -47,12 +47,29 @@ Investigate selection only; leave edge data and rendering untouched.
 
 As a diagram author, I want to separate overlapping edges on the same side of a node.
 
-- [ ] On the FCA-01 fixture, assign A → B to 20% and A → C to 80% on A independently.
-  Repeat with incoming edges. The opposite endpoint and unrelated edges retain their positions.
-- [ ] Missing, ambiguous, stale, or unrelated selections produce clear feedback and no write.
-- [ ] Select a marker, then switch to a second Canvas with identical IDs. Applying the old marker
-  must not change either file. Also reject an edge change between marker selection and application.
-- [ ] Move and resize A, close and reopen the Canvas, and verify both positions.
+**Scope:** Replace the current “exactly one edge connected to this node” lookup with the
+Canvas-native selected-edge flow. The author selects one edge, then a marker on one of its endpoint
+nodes, then runs **Apply selected anchor to connected edge**. Preserve existing anchor geometry and
+metadata formats. Do not implement reset, side changes, or drag gestures here.
+
+- [ ] An adapter resolves exactly one selected edge by object identity against the active Canvas
+  edge map. No edge, multiple edges, a node/mixed selection, unknown items, or stale edge objects
+  produce a specific notice and no data or render-hook changes.
+- [ ] Marker selection records its originating Canvas and selected edge object. At application,
+  require the same active Canvas and same sole selected edge; reject an edge-selection change
+  between marker activation and command execution, even if IDs match in a different Canvas.
+- [ ] Assign A → B to 20% and A → C to 80% on A independently. Repeat with incoming edges.
+  Leave the unselected edge and the opposite endpoint unchanged.
+- [ ] A marker on a node not incident to the selected edge, or on a side different from that
+  endpoint's native side, is rejected without modifying edge data or replacing its render hook.
+- [ ] Save and reopen the Canvas. Verify the four per-endpoint ratios persist on their respective
+  edges and the unrelated edge remains unmodified.
+
+**Out of scope:** Repeating the already validated general move/resize geometry, adding reset or side
+changes, and retesting marker mouse/keyboard activation covered by FCA-01.
+
+**Validation evidence:** record the Obsidian version and results for selection states, independent
+outgoing/incoming assignments, stale Canvas/edge selection, and reopen in the PR.
 
 ## FCA-03 — Reset one endpoint to the midpoint
 

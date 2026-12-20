@@ -3,6 +3,10 @@ import type {CanvasRuntime} from "./interface/canvasRuntime";
 import type {CanvasViewWithRuntime} from "./interface/canvasViewWithRuntime";
 import {extractNodeBounds} from "./adapter/extractNodeBounds";
 import {inspectCanvasSelection} from "./adapter/inspectCanvasSelection";
+import {
+  resolveSelectedCanvasEdge,
+  type SelectedCanvasEdge,
+} from "./adapter/resolveSelectedCanvasEdge";
 import {ANCHOR_MARKER_CLASS, renderAnchorMarkers} from "./ui/renderAnchorMarkers";
 import {extractNodeElement} from "./adapter/extractNodeElement";
 import type {NodeAnchor} from "./model/nodeAnchor";
@@ -19,6 +23,8 @@ export default class FlexibleCanvasAnchorsPlugin extends Plugin {
   private readonly edgeAnchorOverrideCleanups =
     new Map<string, () => void>();
   private selectedAnchor: NodeAnchor | null = null;
+  private selectedAnchorCanvas: CanvasRuntime | null = null;
+  private selectedAnchorEdge: object | null = null;
   private selectedAnchorMarker: HTMLElement | null = null;
   private cursorOverrideTarget: HTMLElement | null = null;
 
@@ -28,7 +34,10 @@ export default class FlexibleCanvasAnchorsPlugin extends Plugin {
     });
 
     this.registerEvent(
-      this.app.workspace.on("active-leaf-change", () => {this.restorePersistedEdgeAnchors()}));
+      this.app.workspace.on("active-leaf-change", () => {
+        this.clearSelectedAnchor();
+        this.restorePersistedEdgeAnchors();
+      }));
     this.register(() => {
       this.clearAnchorMarkers();
       this.clearAllEdgeAnchorOverrides();
@@ -122,7 +131,7 @@ export default class FlexibleCanvasAnchorsPlugin extends Plugin {
             continue;
           }
           const markers = renderAnchorMarkers(nodeElement, nodeId, (anchor, marker) => {
-            this.selectAnchor(anchor, marker);
+            this.selectAnchor(anchor, marker, canvas);
           });
 
           for (const marker of markers) {
@@ -152,18 +161,25 @@ export default class FlexibleCanvasAnchorsPlugin extends Plugin {
           return;
         }
 
-        const connectedEdges = Array.from(canvas.edges.values()).filter(
-          (edge) => findEdgeEndpointForNode(edge, anchor.nodeId) !== null,);
-
-        if (connectedEdges.length !== 1) {
-          new Notice(`This experiment requires exactly one connected edge. Found: ${connectedEdges.length}.`);
+        if (canvas !== this.selectedAnchorCanvas) {
+          new Notice("The selected marker belongs to another canvas. Select a marker in this canvas.");
           return;
         }
 
-        const edge = connectedEdges[0];
+        const selected = resolveSelectedCanvasEdge(canvas);
+        if (selected.status !== "selected") {
+          new Notice(selectionErrorMessage(selected.status));
+          return;
+        }
 
-        if (edge === undefined || !isCanvasEdgeRuntime(edge)) {
-          new Notice("The connected edge runtime is unavailable.");
+        if (selected.edge !== this.selectedAnchorEdge) {
+          new Notice("The selected edge changed. Select the edge, then choose its anchor again.");
+          return;
+        }
+
+        const edge = selected.edge;
+        if (!isCanvasEdgeRuntime(edge)) {
+          new Notice("The selected edge runtime is unavailable.");
           return;
         }
 
@@ -173,7 +189,13 @@ export default class FlexibleCanvasAnchorsPlugin extends Plugin {
         );
 
         if (endpoint === null) {
-          new Notice("The selected node is not connected to this edge.");
+          new Notice("The selected edge is not connected to the marker's node.");
+          return;
+        }
+
+        const runtimeEndpoint = endpoint === "from" ? edge.from : edge.to;
+        if (runtimeEndpoint.side !== anchor.position.side) {
+          new Notice("Choose an anchor on the selected edge's current side of this node.");
           return;
         }
 
@@ -248,6 +270,8 @@ export default class FlexibleCanvasAnchorsPlugin extends Plugin {
 
     this.anchorMarkers.clear();
     this.selectedAnchor = null;
+    this.selectedAnchorCanvas = null;
+    this.selectedAnchorEdge = null;
     this.selectedAnchorMarker = null;
   }
 
@@ -282,10 +306,18 @@ export default class FlexibleCanvasAnchorsPlugin extends Plugin {
     return marker;
   }
 
-  private selectAnchor(anchor: NodeAnchor, marker: HTMLElement): void {
+  private selectAnchor(
+    anchor: NodeAnchor,
+    marker: HTMLElement,
+    canvas: CanvasRuntime,
+  ): void {
     this.selectedAnchorMarker?.removeClass("is-selected");
 
     this.selectedAnchor = anchor;
+    this.selectedAnchorCanvas = canvas;
+    const selectedEdge = resolveSelectedCanvasEdge(canvas);
+    this.selectedAnchorEdge =
+      selectedEdge.status === "selected" ? selectedEdge.edge : null;
     this.selectedAnchorMarker = marker;
 
     marker.addClass("is-selected");
@@ -294,6 +326,14 @@ export default class FlexibleCanvasAnchorsPlugin extends Plugin {
       anchor: this.selectedAnchor,
       marker: this.selectedAnchorMarker,
     });
+  }
+
+  private clearSelectedAnchor(): void {
+    this.selectedAnchorMarker?.removeClass("is-selected");
+    this.selectedAnchor = null;
+    this.selectedAnchorCanvas = null;
+    this.selectedAnchorEdge = null;
+    this.selectedAnchorMarker = null;
   }
 
   private handleAnchorMarkerPointerMove(event: PointerEvent): void {
@@ -375,5 +415,24 @@ export default class FlexibleCanvasAnchorsPlugin extends Plugin {
     for (const cleanup of cleanups) {
       cleanup();
     }
+  }
+}
+
+function selectionErrorMessage(
+  status: Exclude<SelectedCanvasEdge["status"], "selected">,
+): string {
+  switch (status) {
+    case "unavailable":
+      return "Canvas edge selection is unavailable.";
+    case "none":
+      return "Select exactly one edge before choosing its anchor.";
+    case "multiple":
+      return "Select only one edge before choosing its anchor.";
+    case "mixed":
+      return "Select one edge only; deselect any selected nodes.";
+    case "unknown":
+      return "Canvas contains an unsupported selection. Clear it and select one edge.";
+    case "stale":
+      return "The selected edge is no longer part of this Canvas. Select it again.";
   }
 }
