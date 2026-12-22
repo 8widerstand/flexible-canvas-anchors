@@ -17,6 +17,8 @@ import {findEdgeEndpointForNode} from "./adapter/findEdgeEndpointForNode";
 import { persistEdgeAnchorMetadata } from "./adapter/persistEdgeAnchorMetadata";
 const ANCHOR_CURSOR_OVERRIDE_CLASS = "flexible-canvas-anchors__cursor-override";
 import { installPersistedEdgeAnchorHook } from "./adapter/installPersistedEdgeAnchorHook";
+import { createEdgeDataWithoutAnchor } from "./adapter/createEdgeDataWithoutAnchor";
+import { extractPersistedNodeAnchors } from "./adapter/extractPersistedNodeAnchors";
 
 export default class FlexibleCanvasAnchorsPlugin extends Plugin {
   private readonly anchorMarkers = new Set<HTMLElement>();
@@ -147,57 +149,9 @@ export default class FlexibleCanvasAnchorsPlugin extends Plugin {
       id: "apply-selected-anchor-to-connected-edge",
       name: "Apply selected anchor to connected edge",
       callback: () => {
-        const anchor = this.selectedAnchor;
-
-        if (anchor === null) {
-          new Notice("Select an anchor marker first.");
-          return;
-        }
-
-        const canvas = this.getActiveCanvasRuntime();
-
-        if (canvas === null) {
-          new Notice("Open a canvas before applying an anchor.");
-          return;
-        }
-
-        if (canvas !== this.selectedAnchorCanvas) {
-          new Notice("The selected marker belongs to another canvas. Select a marker in this canvas.");
-          return;
-        }
-
-        const selected = resolveSelectedCanvasEdge(canvas);
-        if (selected.status !== "selected") {
-          new Notice(selectionErrorMessage(selected.status));
-          return;
-        }
-
-        if (selected.edge !== this.selectedAnchorEdge) {
-          new Notice("The selected edge changed. Select the edge, then choose its anchor again.");
-          return;
-        }
-
-        const edge = selected.edge;
-        if (!isCanvasEdgeRuntime(edge)) {
-          new Notice("The selected edge runtime is unavailable.");
-          return;
-        }
-
-        const endpoint = findEdgeEndpointForNode(
-          edge,
-          anchor.nodeId,
-        );
-
-        if (endpoint === null) {
-          new Notice("The selected edge is not connected to the marker's node.");
-          return;
-        }
-
-        const runtimeEndpoint = endpoint === "from" ? edge.from : edge.to;
-        if (runtimeEndpoint.side !== anchor.position.side) {
-          new Notice("Choose an anchor on the selected edge's current side of this node.");
-          return;
-        }
+        const target = this.getSelectedAnchorTarget();
+        if (target === null) return;
+        const { anchor, canvas, edge, endpoint } = target;
 
         this.clearEdgeAnchorOverride(edge.id);
 
@@ -252,6 +206,83 @@ export default class FlexibleCanvasAnchorsPlugin extends Plugin {
         new Notice(`Anchor applied at ${Math.round(anchor.position.ratio * 100)}%.`);
       },
     });
+
+    this.addCommand({
+      id: "reset-selected-anchor",
+      name: "Reset selected endpoint to midpoint",
+      callback: () => {
+        const target = this.getSelectedAnchorTarget();
+        if (target === null) return;
+        const { canvas, edge, endpoint } = target;
+        const previous = edge.getData();
+        const updated = createEdgeDataWithoutAnchor(previous, endpoint);
+        if (updated === null) {
+          new Notice("The anchor metadata format is unsupported.");
+          return;
+        }
+        if (updated === previous) {
+          new Notice("This endpoint already uses the native midpoint.");
+          return;
+        }
+
+        this.clearEdgeAnchorOverride(edge.id);
+        edge.setData(updated);
+        edge.updatePath();
+        const cleanup = installPersistedEdgeAnchorHook(edge);
+        if (cleanup === null && extractPersistedNodeAnchors(updated).length > 0) {
+          // Keep the opposite endpoint intact if its custom rendering cannot be restored.
+          edge.setData(previous as Record<string, unknown>);
+          const restored = installPersistedEdgeAnchorHook(edge);
+          if (restored !== null) this.edgeAnchorOverrideCleanups.set(edge.id, restored);
+          new Notice("Could not preserve the opposite anchor. Reset cancelled.");
+          return;
+        }
+        if (cleanup !== null) this.edgeAnchorOverrideCleanups.set(edge.id, cleanup);
+        canvas.requestSave();
+        new Notice("Selected endpoint reset to the native midpoint.");
+      },
+    });
+  }
+
+  private getSelectedAnchorTarget() {
+    const anchor = this.selectedAnchor;
+    if (anchor === null) {
+      new Notice("Select an anchor marker first.");
+      return null;
+    }
+    const canvas = this.getActiveCanvasRuntime();
+    if (canvas === null) {
+      new Notice("Open a canvas before editing an anchor.");
+      return null;
+    }
+    if (canvas !== this.selectedAnchorCanvas) {
+      new Notice("The selected marker belongs to another canvas. Select a marker in this canvas.");
+      return null;
+    }
+    const selected = resolveSelectedCanvasEdge(canvas);
+    if (selected.status !== "selected") {
+      new Notice(selectionErrorMessage(selected.status));
+      return null;
+    }
+    if (selected.edge !== this.selectedAnchorEdge) {
+      new Notice("The selected edge changed. Select the edge, then choose its anchor again.");
+      return null;
+    }
+    const edge = selected.edge;
+    if (!isCanvasEdgeRuntime(edge)) {
+      new Notice("The selected edge runtime is unavailable.");
+      return null;
+    }
+    const endpoint = findEdgeEndpointForNode(edge, anchor.nodeId);
+    if (endpoint === null) {
+      new Notice("The selected edge is not connected to the marker's node.");
+      return null;
+    }
+    if (edge[endpoint].side !== anchor.position.side) {
+      new Notice("Choose an anchor on the selected edge's current side of this node.");
+      return null;
+    }
+    return { anchor, canvas, edge, endpoint };
   }
 
   private getActiveCanvasRuntime(): CanvasRuntime | null {

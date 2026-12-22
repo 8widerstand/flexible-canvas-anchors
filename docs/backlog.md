@@ -10,7 +10,7 @@ Users can return either endpoint to the native midpoint.
 | --- | --- | --- | --- |
 | FCA-01 | [Inspect native edge selection](research/edge-selection.md) | Done | — |
 | FCA-02 | [Assign an anchor to the selected edge](research/selected-edge-anchor.md) | Review | FCA-01 |
-| FCA-03 | Reset one endpoint to the midpoint | Backlog | FCA-02 |
+| FCA-03 | Reset one endpoint to the midpoint | In progress | FCA-02 |
 | FCA-04 | Move an endpoint to another side | Backlog | FCA-02 |
 | FCA-05 | Inspect native create and reconnect gestures | Backlog | FCA-02 |
 | FCA-06 | Create an edge using anchors | Backlog | FCA-05 |
@@ -72,6 +72,11 @@ changes, and retesting marker mouse/keyboard activation covered by FCA-01.
 outgoing/incoming assignments, stale Canvas/edge selection, and reopen in the PR.
 
 ## FCA-03 — Reset one endpoint to the midpoint
+
+**Interaction:** Select one edge, then a marker on the endpoint's current side, then run
+**Reset selected endpoint to midpoint**. The marker identifies the endpoint; its ratio is ignored.
+Reuse FCA-02's selection guards. Remove the selected endpoint's version-1 metadata, rather than
+storing an explicit 50% override. Unsupported metadata versions are left intact.
 
 - [ ] Reset either endpoint to 50% and remove its custom override. Preserve the opposite endpoint,
   native edge properties, and unrelated metadata.
